@@ -1,0 +1,74 @@
+{
+  "task_items": [
+    {
+      "id": 1,
+      "name": "任务",
+      "spent_min": 1,
+      "completed": true,
+      "completed_time": "2026-03-04T10:37:11",
+      "hide_from_home": false
+    },
+    {
+      "id": 2,
+      "name": "扶梯需求搞定",
+      "spent_min": 2,
+      "completed": true,
+      "completed_time": "2026-03-04T10:51:57",
+      "hide_from_home": false
+    },
+    {
+      "id": 3,
+      "name": "扶梯需求搞定",
+      "spent_min": 0,
+      "completed": true,
+      "completed_time": "2026-03-04T11:26:34",
+      "hide_from_home": false
+    },
+    {
+      "id": 4,
+      "name": "sqlserver自动更改密码",
+      "spent_min": 0,
+      "completed": true,
+      "completed_time": "2026-03-04T11:26:35",
+      "hide_from_home": false
+    },
+    {
+      "id": 5,
+      "name": "devops代码库单元测试相关任务",
+      "spent_min": 0,
+      "completed": true,
+      "completed_time": "2026-03-04T11:26:35",
+      "hide_from_home": false
+    },
+    {
+      "id": 6,
+      "name": "扶梯需求开发",
+      "spent_min": 0,
+      "completed": true,
+      "completed_time": "2026-03-04T11:37:53",
+      "hide_from_home": false
+    },
+    {
+      "id": 8,
+      "name": "完成扶梯需求",
+      "spent_min": 0,
+      "completed": false,
+      "completed_time": "",
+      "hide_from_home": false
+    },
+    {
+      "id": 9,
+      "name": "自动更改密码",
+      "spent_min": 25,
+      "completed": false,
+      "completed_time": "",
+      "hide_from_home": false
+    }
+  ],
+  "focus_sessions": [
+    {
+      "time": "2026-03-04T13:15:24",
+      "duration_min": 25
+    }
+  ]
+}
