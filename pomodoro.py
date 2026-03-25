@@ -8,6 +8,7 @@ except Exception:
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog, simpledialog
 import tkinter.font as tkfont
+import csv
 import json
 import os
 import sys
@@ -1366,29 +1367,13 @@ class PomodoroApp:
                     pass
 
     def reset(self):
-        # 恢复默认设置并刷新显示：工作 25 分，休息 5 分，名称恢复为“任务”，模式为 Work
+        # 仅重置当前模式下的倒计时，保留当前任务名称与用户已修改的时长设置
         try:
             self.pause()
         except Exception:
             pass
-        try:
-            self.work_var.set(25)
-        except Exception:
-            pass
-        try:
-            self.break_var.set(5)
-        except Exception:
-            pass
-        try:
-            self.work_name_var.set('任务')
-        except Exception:
-            pass
-        try:
-            self.mode = 'Work'
-        except Exception:
-            pass
-        # 重新计算并应用时长
-        mins = self._safe_int_var(self.work_var, 25)
+        # 重新计算并应用当前模式对应的时长
+        mins = self._safe_int_var(self.work_var, 25) if self.mode == 'Work' else self._safe_int_var(self.break_var, 5)
         self.total_seconds = mins * 60
         self.remaining = self.total_seconds
         # 同步按钮与缩略窗口显示
@@ -1438,13 +1423,17 @@ class PomodoroApp:
                     self._close_mini()
             except Exception:
                 pass
-            self._notify()
+            prev_mode = self.mode
+            acknowledged = self._notify()
             # 自动切换模式并继续计时（若处于 running 状态）
             self.mode = 'Break' if self.mode == 'Work' else 'Work'
             mins = self._safe_int_var(self.work_var, 25) if self.mode == 'Work' else self._safe_int_var(self.break_var, 5)
             self.total_seconds = mins * 60
             self.remaining = self.total_seconds
             self._update_visuals()
+            if prev_mode == 'Break' and not acknowledged:
+                self.pause()
+                return
             if self.running:
                 self._timer_job = self.root.after(1000, self._count_down)
             return
@@ -1463,14 +1452,64 @@ class PomodoroApp:
                 self.root.bell()
         except Exception:
             pass
+        acknowledged = True
         try:
             self.root.attributes('-topmost', True)  # 临时置顶主窗口
             self.root.deiconify() # 确保窗口不被最小化
             self.root.update()
-            messagebox.showinfo(title, msg)
+
+            dlg = tk.Toplevel(self.root)
+            dlg.title(title)
+            dlg.transient(self.root)
+            dlg.grab_set()
+            dlg.resizable(False, False)
+            try:
+                dlg.attributes('-topmost', True)
+            except Exception:
+                pass
+
+            theme = self._get_theme()
+            dlg.configure(bg=theme['window_bg'])
+            outer = tk.Frame(dlg, bg=theme['window_bg'], padx=18, pady=14)
+            outer.pack(fill='both', expand=True)
+            tk.Label(outer, text=msg, bg=theme['window_bg'], fg=theme['text'], font=self.small_font, justify='left', anchor='w').pack(anchor='w')
+
+            btn_row = tk.Frame(outer, bg=theme['window_bg'])
+            btn_row.pack(fill='x', pady=(14, 0))
+
+            result = {'ack': True}
+
+            def _close_with(value):
+                result['ack'] = value
+                try:
+                    dlg.grab_release()
+                except Exception:
+                    pass
+                dlg.destroy()
+
+            ttk.Button(btn_row, text='确定', style='Accent.TButton', command=lambda: _close_with(True)).pack(side='right')
+            dlg.protocol('WM_DELETE_WINDOW', lambda: _close_with(False))
+
+            try:
+                dlg.update_idletasks()
+                root_x = self.root.winfo_rootx()
+                root_y = self.root.winfo_rooty()
+                root_w = self.root.winfo_width()
+                root_h = self.root.winfo_height()
+                dlg_w = dlg.winfo_width()
+                dlg_h = dlg.winfo_height()
+                x = max(0, root_x + (root_w - dlg_w) // 2)
+                y = max(0, root_y + (root_h - dlg_h) // 2)
+                dlg.geometry(f'+{x}+{y}')
+            except Exception:
+                pass
+
+            self.root.wait_window(dlg)
+            acknowledged = bool(result.get('ack', True))
             self.root.attributes('-topmost', False) # 恢复非置顶
         except Exception:
             print(title, msg)
+        return acknowledged
 
     # --- 任务列表首页与持久化 ---
     def _build_task_home(self):
@@ -1558,18 +1597,6 @@ class PomodoroApp:
         task = self._get_task(task_id)
         if task is None:
             return
-        switching_task = self._active_task_id is not None and int(self._active_task_id) != int(task_id)
-        if switching_task:
-            try:
-                self.pause()
-            except Exception:
-                pass
-            try:
-                self.mode = 'Work'
-                self.total_seconds = self._safe_int_var(self.work_var, 25) * 60
-                self.remaining = self.total_seconds
-            except Exception:
-                pass
         self._active_task_id = task_id
         try:
             self.work_name_var.set(task.get('name', '任务') or '任务')
@@ -1620,6 +1647,7 @@ class PomodoroApp:
 
             # 今日任务应只显示未完成的任务（已完成的任务移到完成列表）
             active_items = [task for task in self._task_items if not bool(task.get('completed', False)) and not bool(task.get('hide_from_home', False))]
+            active_items = list(reversed(active_items))
             if not active_items:
                 ttk.Label(self.home_list_container, text='今日暂无任务，点击右上角“添加”创建任务。', font=self.small_font).grid(row=0, column=0, sticky='w', padx=8, pady=8)
                 return
@@ -1635,7 +1663,12 @@ class PomodoroApp:
             except Exception:
                 pass
             for idx, task in enumerate(active_items):
+                row_locked = bool(self.running) and self._active_task_id is not None and int(task.get('id', -1)) != int(self._active_task_id)
                 row_bg = theme['card_bg'] if idx % 2 == 0 else theme['card_bg_alt']
+                if row_locked:
+                    row_bg = '#EEF2F6'
+                row_fg = theme['muted'] if row_locked else theme['text']
+                spent_fg = '#9AA8B8' if row_locked else theme['muted']
                 row = tk.Frame(self.home_list_container, bg=row_bg, highlightthickness=1, highlightbackground=theme['border'])
                 row.grid(row=idx, column=0, sticky='ew', pady=4)
                 row.columnconfigure(0, weight=1)
@@ -1650,6 +1683,11 @@ class PomodoroApp:
                 done_var = tk.BooleanVar(value=overstrike)
                 chk = ttk.Checkbutton(inner, variable=done_var, command=lambda tid=task.get('id'), v=done_var: self._toggle_task_completed(tid, v.get()))
                 chk.grid(row=0, column=0, sticky='w', padx=(0, 6))
+                if row_locked:
+                    try:
+                        chk.state(['disabled'])
+                    except Exception:
+                        pass
                 try:
                     Tooltip(chk, '确认完成')
                 except Exception:
@@ -1657,20 +1695,28 @@ class PomodoroApp:
 
                 width_now = int(getattr(self, 'home_list_canvas', self.root).winfo_width() or self.root.winfo_width() or 420)
                 task_name_max_px = max(140, width_now - 220)
-                task_label = tk.Label(inner, text=task.get('name', '任务'), font=task_font, bg=row_bg, fg=theme['text'], cursor='hand2', wraplength=task_name_max_px, justify='left', anchor='w')
+                task_label = tk.Label(inner, text=task.get('name', '任务'), font=task_font, bg=row_bg, fg=row_fg, cursor='arrow' if row_locked else 'hand2', wraplength=task_name_max_px, justify='left', anchor='w')
                 task_label.grid(row=0, column=1, sticky='w')
-                task_label.bind('<Button-1>', lambda e, tid=task.get('id'): self._show_task_timer(tid))
+                if not row_locked:
+                    task_label.bind('<Button-1>', lambda e, tid=task.get('id'): self._show_task_timer(tid))
 
-                spent_label = tk.Label(inner, text=f"耗时：{self._format_focus_time(int(task.get('spent_min', 0)))}", font=self.small_font, bg=row_bg, fg=theme['muted'])
+                spent_label = tk.Label(inner, text=f"耗时：{self._format_focus_time(int(task.get('spent_min', 0)))}", font=self.small_font, bg=row_bg, fg=spent_fg)
                 spent_label.grid(row=0, column=2, padx=(12, 10), sticky='e')
 
                 # Edit button: use same compact sizing model as delete button
                 try:
                     edit_btn = tk.Button(inner, text='✎', bg=theme.get('accent_cyan', '#0B79FF'), fg='#ffffff', font=self.small_font, relief='flat', bd=0, padx=0, pady=0, width=2, command=lambda tid=task.get('id'): self._edit_task(tid), cursor='hand2', anchor='center', justify='center')
                     edit_btn.grid(row=0, column=3, padx=(0, 2), sticky='ew')
+                    if row_locked:
+                        edit_btn.configure(state='disabled', bg='#C7D2DE', disabledforeground='#EEF3F8', cursor='arrow')
                 except Exception:
                     edit_btn = ttk.Button(inner, text='✎', style='Ghost.TButton', command=lambda tid=task.get('id'): self._edit_task(tid), width=3)
                     edit_btn.grid(row=0, column=3, padx=(0, 2), sticky='ew')
+                    if row_locked:
+                        try:
+                            edit_btn.state(['disabled'])
+                        except Exception:
+                            pass
 
                 # tooltip for edit button
                 try:
@@ -1682,9 +1728,16 @@ class PomodoroApp:
                 try:
                     del_btn = tk.Button(inner, text='✖', bg=theme.get('danger', '#FF5C5C'), fg='#ffffff', font=self.small_font, relief='flat', bd=0, padx=0, pady=0, width=2, command=lambda tid=task.get('id'): self._confirm_delete_task(tid), cursor='hand2', anchor='center', justify='center')
                     del_btn.grid(row=0, column=4, padx=(4, 2), sticky='ew')
+                    if row_locked:
+                        del_btn.configure(state='disabled', bg='#D8C5C5', disabledforeground='#F5EEEE', cursor='arrow')
                 except Exception:
                     del_btn = ttk.Button(inner, text='✖', style='Danger.TButton', command=lambda tid=task.get('id'): self._confirm_delete_task(tid), width=3)
                     del_btn.grid(row=0, column=4, padx=(4, 2), sticky='ew')
+                    if row_locked:
+                        try:
+                            del_btn.state(['disabled'])
+                        except Exception:
+                            pass
 
                 # tooltip for delete button
                 try:
@@ -2082,40 +2135,51 @@ class PomodoroApp:
         self.tasks_frame.grid(row=0, column=0, rowspan=3, sticky='nsew')
 
         header = ttk.Frame(self.tasks_frame, style='Card.TFrame')
-        header.grid(row=0, column=0, columnspan=2, sticky='ew', pady=(0, 6))
+        header.grid(row=0, column=0, sticky='ew', pady=(0, 6))
         header.columnconfigure(1, weight=1)
         ttk.Button(header, text='返回', style='Ghost.TButton', command=self._hide_today_tasks).grid(row=0, column=0, sticky='w')
         ttk.Label(header, text='完成列表', font=self.title_font).grid(row=0, column=1, sticky='w', padx=(8, 0))
 
         cols = ('task', 'duration', 'done_time')
-        # create a centered container for the tree so the whole widget (including its
-        # vertical scrollbar) stays visually centered on the page
-        # layout: left spacer (0) | tree container (1) | right spacer (2)
         self.tasks_frame.columnconfigure(0, weight=1)
-        self.tasks_frame.columnconfigure(1, weight=0)
-        self.tasks_frame.columnconfigure(2, weight=1)
         self.tasks_frame.rowconfigure(1, weight=1)
 
         tree_container = ttk.Frame(self.tasks_frame)
-        tree_container.grid(row=1, column=1, sticky='nsew')
+        tree_container.grid(row=1, column=0, sticky='nsew')
         tree_container.columnconfigure(0, weight=1)
         tree_container.rowconfigure(0, weight=1)
+        tree_container.rowconfigure(1, weight=0)
 
         tree = ttk.Treeview(tree_container, columns=cols, show='headings')
         tree.heading('task', text='任务')
         tree.heading('duration', text='耗时')
         tree.heading('done_time', text='完成时间')
-        tree.column('task', width=300, anchor='w')
-        tree.column('duration', width=100, anchor='center')
-        tree.column('done_time', width=180, anchor='w')
+        tree.column('task', width=150, minwidth=120, anchor='w', stretch=True)
+        tree.column('duration', width=88, minwidth=78, anchor='center', stretch=False)
+        tree.column('done_time', width=136, minwidth=128, anchor='w', stretch=False)
 
         tree.grid(row=0, column=0, sticky='nsew')
         vsb = ttk.Scrollbar(tree_container, orient='vertical', command=tree.yview, style='Vertical.TScrollbar')
         vsb.grid(row=0, column=1, sticky='ns')
 
-        hsb = ttk.Scrollbar(self.tasks_frame, orient='horizontal', command=tree.xview, style='Horizontal.TScrollbar')
-        hsb.grid(row=2, column=1, sticky='ew')
+        hsb = ttk.Scrollbar(tree_container, orient='horizontal', command=tree.xview, style='Horizontal.TScrollbar')
+        hsb.grid(row=1, column=0, sticky='ew')
         tree.configure(yscroll=vsb.set, xscroll=hsb.set)
+
+        def _resize_completed_columns(event=None):
+            try:
+                total_width = max(tree_container.winfo_width() - 14, 320)
+                duration_width = 88
+                done_width = 136
+                task_width = max(120, total_width - duration_width - done_width)
+                tree.column('task', width=task_width)
+                tree.column('duration', width=duration_width)
+                tree.column('done_time', width=done_width)
+            except Exception:
+                pass
+
+        tree_container.bind('<Configure>', _resize_completed_columns)
+        self.root.after(0, _resize_completed_columns)
 
         completed_items = [item for item in self._task_items if bool(item.get('completed', False))]
         def _done_sort_key(item):
@@ -2132,7 +2196,7 @@ class PomodoroApp:
             ))
 
         btn_frame = ttk.Frame(self.tasks_frame, style='Card.TFrame')
-        btn_frame.grid(row=3, column=0, columnspan=3, sticky='ew', pady=(8, 0))
+        btn_frame.grid(row=3, column=0, sticky='ew', pady=(8, 0))
         # left side tools
         left_tools = ttk.Frame(btn_frame, style='Card.TFrame')
         left_tools.pack(side='left')
@@ -2224,6 +2288,67 @@ class PomodoroApp:
             except Exception:
                 pass
 
+    def _export_tasks(self, parent):
+        try:
+            completed_items = [item for item in self._task_items if bool(item.get('completed', False))]
+            if not completed_items:
+                messagebox.showinfo('导出', '没有已完成任务可导出。')
+                return
+
+            excel_available = True
+            try:
+                from openpyxl import Workbook
+            except Exception:
+                excel_available = False
+
+            path = filedialog.asksaveasfilename(
+                parent=parent,
+                defaultextension='.xlsx' if excel_available else '.csv',
+                filetypes=[('Excel 文件', '*.xlsx'), ('CSV 文件', '*.csv')]
+            )
+            if not path:
+                return
+
+            rows = [
+                [
+                    item.get('id', ''),
+                    item.get('name', ''),
+                    item.get('spent_min', 0),
+                    self._format_datetime_display(item.get('completed_time', '') or '')
+                ]
+                for item in completed_items
+            ]
+
+            _, ext = os.path.splitext(path)
+            ext = ext.lower()
+            if ext == '.xlsx' and excel_available:
+                wb = Workbook()
+                ws = wb.active
+                ws.title = 'completed_tasks'
+                ws.append(['id', 'name', 'spent_min', 'completed_time'])
+                for row in rows:
+                    ws.append(row)
+                wb.save(path)
+                messagebox.showinfo('导出', f'已导出到：{path}')
+                return
+
+            if ext != '.csv':
+                path = os.path.splitext(path)[0] + '.csv'
+            with open(path, 'w', newline='', encoding='utf-8-sig') as f:
+                writer = csv.writer(f)
+                writer.writerow(['id', 'name', 'spent_min', 'completed_time'])
+                writer.writerows(rows)
+
+            if excel_available:
+                messagebox.showinfo('导出', f'已导出到：{path}')
+            else:
+                messagebox.showinfo('导出', f'未检测到 openpyxl，已自动改为 CSV 导出：{path}')
+        except Exception as ex:
+            try:
+                messagebox.showerror('导出失败', str(ex))
+            except Exception:
+                pass
+
     def _import_tasks(self, parent):
         try:
             path = filedialog.askopenfilename(
@@ -2307,6 +2432,135 @@ class PomodoroApp:
             except Exception:
                 pass
             messagebox.showinfo('导入', '任务数据导入完成。')
+        except Exception as ex:
+            try:
+                messagebox.showerror('导入失败', str(ex))
+            except Exception:
+                pass
+
+    def _import_tasks(self, parent):
+        try:
+            path = filedialog.askopenfilename(
+                parent=parent,
+                filetypes=[('Excel 文件', '*.xlsx'), ('CSV 文件', '*.csv')]
+            )
+            if not path:
+                return
+
+            imported_items = []
+            _, ext = os.path.splitext(path)
+            ext = ext.lower()
+
+            if ext == '.csv':
+                with open(path, 'r', newline='', encoding='utf-8-sig') as f:
+                    reader = csv.reader(f)
+                    next(reader, None)
+                    for row in reader:
+                        if not row:
+                            continue
+                        imported_items.append(row[:4])
+            else:
+                try:
+                    from openpyxl import load_workbook
+                except Exception:
+                    messagebox.showerror('导入失败', '未检测到 openpyxl，无法导入 Excel。')
+                    return
+                wb = load_workbook(path, data_only=True)
+                ws = wb.active
+                for row in ws.iter_rows(min_row=2, values_only=True):
+                    if not row:
+                        continue
+                    imported_items.append(list(row[:4]))
+
+            existing_items = list(self._task_items)
+            existing_ids = set()
+            existing_completed_keys = set()
+            max_id = 0
+            for item in existing_items:
+                try:
+                    task_id = int(item.get('id', 0) or 0)
+                except Exception:
+                    task_id = 0
+                if task_id > 0:
+                    existing_ids.add(task_id)
+                    max_id = max(max_id, task_id)
+                if bool(item.get('completed', False)):
+                    existing_completed_keys.add((
+                        str(item.get('name', '') or ''),
+                        int(item.get('spent_min', 0) or 0),
+                        str(item.get('completed_time', '') or '')
+                    ))
+
+            imported_count = 0
+            skipped_count = 0
+            for row in imported_items:
+                rid = row[0] if len(row) > 0 else 0
+                name = row[1] if len(row) > 1 else '任务'
+                spent = row[2] if len(row) > 2 else 0
+                completed_time = row[3] if len(row) > 3 else ''
+
+                try:
+                    rid = int(rid or 0)
+                except Exception:
+                    rid = 0
+                try:
+                    spent = int(float(spent or 0))
+                except Exception:
+                    spent = 0
+
+                if isinstance(completed_time, datetime):
+                    completed_time = completed_time.isoformat(timespec='seconds')
+                else:
+                    completed_time = str(completed_time or '').strip()
+                    if completed_time:
+                        try:
+                            completed_time = datetime.strptime(completed_time, '%Y-%m-%d %H:%M:%S').isoformat(timespec='seconds')
+                        except Exception:
+                            try:
+                                completed_time = datetime.fromisoformat(completed_time).isoformat(timespec='seconds')
+                            except Exception:
+                                completed_time = datetime.now().isoformat(timespec='seconds')
+                    else:
+                        completed_time = datetime.now().isoformat(timespec='seconds')
+
+                item_key = (str(name or '任务'), spent, completed_time)
+                if item_key in existing_completed_keys:
+                    skipped_count += 1
+                    continue
+
+                if rid <= 0 or rid in existing_ids:
+                    rid = max_id + 1
+                existing_ids.add(rid)
+                max_id = max(max_id, rid)
+                existing_completed_keys.add(item_key)
+
+                existing_items.append({
+                    'id': rid,
+                    'name': str(name or '任务'),
+                    'spent_min': spent,
+                    'completed': True,
+                    'completed_time': completed_time,
+                    'hide_from_home': True
+                })
+                imported_count += 1
+
+            self._task_items = existing_items
+            self._next_task_id = max_id + 1 if max_id > 0 else 1
+            self._save_tasks()
+            self._update_today_focus()
+            self._render_task_home()
+            try:
+                if getattr(self, 'tasks_frame', None):
+                    self._show_today_tasks()
+            except Exception:
+                pass
+
+            if imported_count and skipped_count:
+                messagebox.showinfo('导入', f'导入完成，新增 {imported_count} 条，跳过 {skipped_count} 条重复记录。')
+            elif imported_count:
+                messagebox.showinfo('导入', f'导入完成，新增 {imported_count} 条记录。')
+            else:
+                messagebox.showinfo('导入', '没有新的记录可导入。')
         except Exception as ex:
             try:
                 messagebox.showerror('导入失败', str(ex))

@@ -6,7 +6,7 @@
       "spent_min": 1,
       "completed": true,
       "completed_time": "2026-03-04T10:37:11",
-      "hide_from_home": false
+      "hide_from_home": true
     },
     {
       "id": 2,
@@ -14,7 +14,7 @@
       "spent_min": 2,
       "completed": true,
       "completed_time": "2026-03-04T10:51:57",
-      "hide_from_home": false
+      "hide_from_home": true
     },
     {
       "id": 3,
@@ -22,7 +22,7 @@
       "spent_min": 0,
       "completed": true,
       "completed_time": "2026-03-04T11:26:34",
-      "hide_from_home": false
+      "hide_from_home": true
     },
     {
       "id": 4,
@@ -30,7 +30,7 @@
       "spent_min": 0,
       "completed": true,
       "completed_time": "2026-03-04T11:26:35",
-      "hide_from_home": false
+      "hide_from_home": true
     },
     {
       "id": 5,
@@ -38,7 +38,7 @@
       "spent_min": 0,
       "completed": true,
       "completed_time": "2026-03-04T11:26:35",
-      "hide_from_home": false
+      "hide_from_home": true
     },
     {
       "id": 6,
@@ -46,11 +46,19 @@
       "spent_min": 0,
       "completed": true,
       "completed_time": "2026-03-04T11:37:53",
+      "hide_from_home": true
+    },
+    {
+      "id": 7,
+      "name": "test",
+      "spent_min": 0,
+      "completed": false,
+      "completed_time": "",
       "hide_from_home": false
     },
     {
       "id": 8,
-      "name": "完成扶梯需求",
+      "name": "撒旦法",
       "spent_min": 0,
       "completed": false,
       "completed_time": "",
@@ -58,8 +66,16 @@
     },
     {
       "id": 9,
-      "name": "自动更改密码",
-      "spent_min": 25,
+      "name": "儿童观",
+      "spent_min": 2,
+      "completed": false,
+      "completed_time": "",
+      "hide_from_home": false
+    },
+    {
+      "id": 10,
+      "name": "瓦尔塔",
+      "spent_min": 2,
       "completed": false,
       "completed_time": "",
       "hide_from_home": false
@@ -69,6 +85,22 @@
     {
       "time": "2026-03-04T13:15:24",
       "duration_min": 25
+    },
+    {
+      "time": "2026-03-25T21:27:45",
+      "duration_min": 1
+    },
+    {
+      "time": "2026-03-25T21:29:51",
+      "duration_min": 1
+    },
+    {
+      "time": "2026-03-25T21:34:11",
+      "duration_min": 1
+    },
+    {
+      "time": "2026-03-25T21:35:27",
+      "duration_min": 1
     }
   ]
 }
