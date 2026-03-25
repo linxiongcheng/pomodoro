@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import platform
+import ctypes
 try:
     import winsound
 except Exception:
@@ -126,6 +127,7 @@ class PomodoroApp:
             self._always_on_top = False
             self.top_btn = ttk.Button(root, text='📍', width=2, command=self._toggle_always_on_top_ui)
             self.top_btn.place(relx=1.0, x=-12, y=8, anchor='ne')
+            Tooltip(self.top_btn, '置顶')
         except Exception:
             pass
 
@@ -1457,55 +1459,26 @@ class PomodoroApp:
             self.root.attributes('-topmost', True)  # 临时置顶主窗口
             self.root.deiconify() # 确保窗口不被最小化
             self.root.update()
-
-            dlg = tk.Toplevel(self.root)
-            dlg.title(title)
-            dlg.transient(self.root)
-            dlg.grab_set()
-            dlg.resizable(False, False)
-            try:
-                dlg.attributes('-topmost', True)
-            except Exception:
-                pass
-
-            theme = self._get_theme()
-            dlg.configure(bg=theme['window_bg'])
-            outer = tk.Frame(dlg, bg=theme['window_bg'], padx=18, pady=14)
-            outer.pack(fill='both', expand=True)
-            tk.Label(outer, text=msg, bg=theme['window_bg'], fg=theme['text'], font=self.small_font, justify='left', anchor='w').pack(anchor='w')
-
-            btn_row = tk.Frame(outer, bg=theme['window_bg'])
-            btn_row.pack(fill='x', pady=(14, 0))
-
-            result = {'ack': True}
-
-            def _close_with(value):
-                result['ack'] = value
-                try:
-                    dlg.grab_release()
-                except Exception:
-                    pass
-                dlg.destroy()
-
-            ttk.Button(btn_row, text='确定', style='Accent.TButton', command=lambda: _close_with(True)).pack(side='right')
-            dlg.protocol('WM_DELETE_WINDOW', lambda: _close_with(False))
-
-            try:
-                dlg.update_idletasks()
-                root_x = self.root.winfo_rootx()
-                root_y = self.root.winfo_rooty()
-                root_w = self.root.winfo_width()
-                root_h = self.root.winfo_height()
-                dlg_w = dlg.winfo_width()
-                dlg_h = dlg.winfo_height()
-                x = max(0, root_x + (root_w - dlg_w) // 2)
-                y = max(0, root_y + (root_h - dlg_h) // 2)
-                dlg.geometry(f'+{x}+{y}')
-            except Exception:
-                pass
-
-            self.root.wait_window(dlg)
-            acknowledged = bool(result.get('ack', True))
+            if platform.system() == 'Windows':
+                MB_OK = 0x00000000
+                MB_OKCANCEL = 0x00000001
+                MB_ICONINFORMATION = 0x00000040
+                MB_TOPMOST = 0x00040000
+                IDOK = 1
+                IDCANCEL = 2
+                hwnd = int(self.root.winfo_id())
+                if self.mode == 'Work':
+                    result = ctypes.windll.user32.MessageBoxW(hwnd, msg, title, MB_OK | MB_ICONINFORMATION | MB_TOPMOST)
+                    acknowledged = (result == IDOK)
+                else:
+                    result = ctypes.windll.user32.MessageBoxW(hwnd, msg + "\n\n点击“确定”立即开始，点击“取消”或右上角关闭可稍后开始。", title, MB_OKCANCEL | MB_ICONINFORMATION | MB_TOPMOST)
+                    acknowledged = (result == IDOK)
+            else:
+                if self.mode == 'Work':
+                    messagebox.showinfo(title, msg)
+                    acknowledged = True
+                else:
+                    acknowledged = bool(messagebox.askokcancel(title, msg + "\n\n确定：立即开始\n取消：稍后开始"))
             self.root.attributes('-topmost', False) # 恢复非置顶
         except Exception:
             print(title, msg)
