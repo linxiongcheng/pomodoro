@@ -1242,6 +1242,11 @@ class PomodoroApp:
     def _update_visuals(self):
         # 更新文本与进度弧
         theme = self._apply_theme()
+        try:
+            btn_text = '重置' if self.mode == 'Work' else '开始工作'
+            self.reset_btn.config(text=btn_text)
+        except Exception:
+            pass
         self.canvas.itemconfigure(self.time_text_id, text=self._format_time(self.remaining), fill=theme['text'])
         self.canvas.itemconfigure(self.mode_text_id, text=self._mode_text(), fill=theme['mode_text'])
         try:
@@ -1369,6 +1374,23 @@ class PomodoroApp:
                     pass
 
     def reset(self):
+        # 工作模式: 重置当前倒计时；休息模式: 立即切回工作并开始计时
+        if self.mode == 'Break':
+            try:
+                self.pause()
+            except Exception:
+                pass
+            self.mode = 'Work'
+            mins = self._safe_int_var(self.work_var, 25)
+            self.total_seconds = mins * 60
+            self.remaining = self.total_seconds
+            self._update_visuals()
+            try:
+                self.start()
+            except Exception:
+                pass
+            return
+
         # 仅重置当前模式下的倒计时，保留当前任务名称与用户已修改的时长设置
         try:
             self.pause()
